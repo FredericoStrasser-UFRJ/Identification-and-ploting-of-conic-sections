@@ -1,0 +1,131 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import sympy
+
+def conica(eq):
+    p=eq.replace('x²','')
+    q=p.replace('y²','')
+    r=q.replace('xy','')
+    s=r.replace('x','')
+    t=s.replace('y','')
+    u=t.replace('= 0','')
+    new2=[]
+    new=u.split('+')
+    for i in new:
+      if '-' not in i:
+        new2.append(int(i))
+      else:
+        b=i.split('-')
+        new2.append(int(b[0]))
+        new2.append(-(int(b[1])))
+    A=new2[0]
+    B=new2[1]
+    C=new2[2]
+    D=new2[3]
+    E=new2[4]
+    F=new2[5]
+    '''definindo conica a partir do comportamento de seu delta e de sua "discriminante",
+    ou com notação Ax^2+By^2+2hxy+2gx+2fy+c=0 em que h=C/2, g=D/2, f=E/2 e c=F, nesta notação a e b tambem sao minusculos,
+    entretanto para simplificar mantive em maiusculo'''
+    h=C/2
+    g=D/2
+    f=E/2
+    c=F
+    delta=(A*B*c)+(2*f*g*h)-(A*(f**2))-(B*(g**2))-(c*(h**2))
+    '''ou com nossa notação delta=(ABF)+(2(E/2)(D/2)(C/2))-A((E/2)^2)-B((D/2)^2)-C((F/2)^2)'''
+    dis=(C**2)-(4*A*B)
+    '''que é a "discriminante" da equação'''
+    if A>0 and B>0 and C>0 and D>0 and E>0 and F>0 or A<0 and B<0 and C<0 and D<0 and E<0 and F>0:
+      print('vazio')
+    elif A>0 and B>0 and C==D==E==0 and F>0:
+      print('ponto (0,0)')
+    elif delta==0:
+      if A*B-h**2==0 and F==0:
+        print('uma reta')
+      elif F==-1 and A==1:
+        print('par de  retas paralelas')
+      elif F==-1 and B==1:
+        print('par de  retas paralelas')
+      elif A*B-h**2<0:
+        print('par de retas concorrentes')
+    elif delta!=0:
+      if A==B and h==0:
+       print("é um círculo")
+      elif dis==0:
+        print("é uma parábola")
+      elif dis>0:
+        print("é uma hiperbole")
+      elif dis<0:
+        print("é uma elipse")
+
+
+    '''utilizando da biblioteca matplotlib para plotar graficos da cônica com sua equação'''
+    '''Z é feito à partir das combinações de x e y, ele é o conjunto solução da equação em x e y'''
+    '''plotando diferentes dimensoes por nao saber o tamanho da conica em questao'''
+    x = np.linspace(-A,A)
+    y = np.linspace(-A,A)
+    X, Y = np.meshgrid(x, y)
+    Z = A*X**2 + B*Y**2 + C*X*Y + D*X + E*Y + F
+
+    plt.contour(X, Y, Z, levels=[0], colors='b')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('gráfico de -A até A')
+    plt.grid(True)
+    plt.axis('equal')
+    plt.show()
+
+    x = np.linspace(-4*A,4*A)
+    y = np.linspace(-4*A,4*A)
+    X, Y = np.meshgrid(x, y)
+    Z = A*X**2 + B*Y**2 + C*X*Y + D*X + E*Y + F
+
+    plt.contour(X, Y, Z, levels=[0], colors='b')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('gráfico de -4A até 4A')
+    plt.grid(True)
+    plt.axis('equal')
+    plt.show()
+
+    x = np.linspace(-A/4,A/4)
+    y = np.linspace(-A/4,A/4)
+    X, Y = np.meshgrid(x, y)
+    Z = A*X**2 + B*Y**2 + C*X*Y + D*X + E*Y + F
+
+    plt.contour(X, Y, Z, levels=[0], colors='b')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('gráfico de -A/4 até A/4')
+    plt.grid(True)
+    plt.axis('equal')
+    plt.show()
+
+    x = np.linspace(-A/20,A/20)
+    y = np.linspace(-A/20,A/20)
+    X, Y = np.meshgrid(x, y)
+    Z = A*X**2 + B*Y**2 + C*X*Y + D*X + E*Y + F
+
+    plt.contour(X, Y, Z, levels=[0], colors='b')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('gráfico de -A/20 até A/20')
+    plt.grid(True)
+    plt.axis('equal')
+    plt.show()
+
+    x = np.linspace(-20*A,20*A)
+    y = np.linspace(-20*A,20*A)
+    X, Y = np.meshgrid(x, y)
+    Z = A*X**2 + B*Y**2 + C*X*Y + D*X + E*Y + F
+
+    plt.contour(X, Y, Z, levels=[0], colors='b')
+    plt.xlabel('X')
+    plt.ylabel('Y')
+    plt.title('gráfico de -20A até 20A')
+    plt.grid(True)
+    plt.axis('equal')
+    plt.show()
+'a equação deve ser inserida na forma: Ax²+By²+Cxy+Dx+Ey+F= 0, onde todos os termos de A a F devem ser inseridos mesmo quando forem 0'
+eq=input('digite a equação: ')
+conica(eq)
