@@ -1,0 +1,591 @@
+import re
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+TOL = 1e-10
+
+
+# ==========================================================
+# Equation parser
+# ==========================================================
+
+def _ler_lado(lado):
+    """
+    Reads one side of the equation and returns:
+
+    [A, B, C, D, E, F]
+
+    corresponding to:
+
+    Ax² + By² + Cxy + Dx + Ey + F
+    """
+
+    lado = (
+        lado.replace(" ", "")
+        .replace("**2", "²")
+        .replace("^2", "²")
+        .replace("*", "")
+    )
+
+    if not lado:
+        raise ValueError("Um dos lados da equação está vazio.")
+
+    # Makes every term begin with + or -
+    if lado[0] not in "+-":
+        lado = "+" + lado
+
+    termos = re.findall(r"[+-][^+-]+", lado)
+
+    if "".join(termos) != lado:
+        raise ValueError("A expressão possui um formato inválido.")
+
+    coeficientes = np.zeros(6, dtype=float)
+
+    # Monomial and its position in the coefficients vector
+    monomios = (
+        ("x²", 0),
+        ("y²", 1),
+        ("xy", 2),
+        ("yx", 2),
+        ("x", 3),
+        ("y", 4),
+    )
+
+    for termo in termos:
+        sinal = 1.0 if termo[0] == "+" else -1.0
+        corpo = termo[1:]
+
+        if not corpo:
+            raise ValueError("Foi encontrado um termo vazio.")
+
+        for monomio, indice in monomios:
+            if corpo.endswith(monomio):
+                numero = corpo[:-len(monomio)]
+
+                if any(simbolo in numero for simbolo in ("x", "y", "²")):
+                    raise ValueError(f"Termo inválido: {termo}")
+
+                try:
+                    valor = 1.0 if numero == "" else float(numero)
+                except ValueError as erro:
+                    raise ValueError(
+                        f"Coeficiente inválido: {termo}"
+                    ) from erro
+
+                coeficientes[indice] += sinal * valor
+                break
+
+        else:
+            # Constant term
+            try:
+                coeficientes[5] += sinal * float(corpo)
+            except ValueError as erro:
+                raise ValueError(
+                    f"Termo inválido: {termo}"
+                ) from erro
+
+    return coeficientes
+
+
+def extrair_coeficientes(equacao):
+    """
+    Moves every term to the left side and extracts A,...,F.
+    """
+
+    if equacao.count("=") != 1:
+        raise ValueError(
+            "A equação deve possuir exatamente um sinal de igual."
+        )
+
+    lado_esquerdo, lado_direito = equacao.split("=")
+
+    coef_esquerda = _ler_lado(lado_esquerdo)
+    coef_direita = _ler_lado(lado_direito)
+
+    return coef_esquerda - coef_direita
+
+
+# ==========================================================
+# Conic classification
+# ==========================================================
+
+def classificar_conica(coeficientes):
+    A, B, C, D, E, F = coeficientes
+
+    # Quadratic form:
+    #
+    # [x y] Q [x] + Lᵀ[x] + F = 0
+    #           [y]     [y]
+
+    Q = np.array([
+        [A, C / 2],
+        [C / 2, B],
+    ], dtype=float)
+
+    L = np.array([D, E], dtype=float)
+
+    eps = np.finfo(float).eps
+    escala_Q = float(np.max(np.abs(Q)))
+
+    if escala_Q == 0:
+        posto = 0
+    else:
+        posto = np.linalg.matrix_rank(
+            Q,
+            tol=TOL * escala_Q,
+        )
+
+    # ------------------------------------------------------
+    # Rank 2: ellipse, circle, hyperbola or intersecting lines
+    # ------------------------------------------------------
+
+    if posto == 2:
+        autovalores, autovetores = np.linalg.eigh(Q)
+
+        centro = -0.5 * np.linalg.solve(Q, L)
+
+        termo_quadratico = float(centro @ Q @ centro)
+        termo_linear = float(L @ centro)
+
+        valor_centro = termo_quadratico + termo_linear + F
+
+        escala_centro = max(
+            abs(termo_quadratico),
+            abs(termo_linear),
+            abs(F),
+            eps,
+        )
+
+        centro_zero = (
+            abs(valor_centro) <= TOL * escala_centro
+        )
+
+        resultado = {
+            "referencia": centro,
+        }
+
+        mesma_paridade = (
+            np.sign(autovalores[0])
+            == np.sign(autovalores[1])
+        )
+
+        # Positive or negative definite quadratic form
+        if mesma_paridade:
+            if centro_zero:
+                resultado.update(
+                    tipo="ponto",
+                    escala_sugerida=1.0,
+                )
+
+            elif valor_centro * autovalores[0] < 0:
+                circulo = (
+                    np.isclose(
+                        A,
+                        B,
+                        rtol=TOL,
+                        atol=TOL * escala_Q,
+                    )
+                    and np.isclose(
+                        C,
+                        0,
+                        rtol=0,
+                        atol=TOL * escala_Q,
+                    )
+                )
+
+                semieixos = np.sqrt(
+                    np.abs(valor_centro / autovalores)
+                )
+
+                resultado.update(
+                    tipo="círculo" if circulo else "elipse",
+                    escala_sugerida=1.4 * float(
+                        np.max(semieixos)
+                    ),
+                )
+
+            else:
+                resultado["tipo"] = "conjunto vazio"
+
+        # Indefinite quadratic form
+        else:
+            if centro_zero:
+                # λ₁u² + λ₂v² = 0
+                # produces two directions
+                razao = np.sqrt(
+                    -autovalores[0] / autovalores[1]
+                )
+
+                direcao_1 = (
+                    autovetores[:, 0]
+                    + razao * autovetores[:, 1]
+                )
+
+                direcao_2 = (
+                    autovetores[:, 0]
+                    - razao * autovetores[:, 1]
+                )
+
+                resultado.update(
+                    tipo="par de retas concorrentes",
+                    retas=[
+                        (centro, direcao_1),
+                        (centro, direcao_2),
+                    ],
+                    escala_sugerida=10.0,
+                )
+
+            else:
+                semieixos = np.sqrt(
+                    np.abs(valor_centro / autovalores)
+                )
+
+                resultado.update(
+                    tipo="hipérbole",
+                    escala_sugerida=2.5 * float(
+                        np.max(semieixos)
+                    ),
+                )
+
+        return resultado
+
+    # ------------------------------------------------------
+    # Rank 1: parabola, parallel lines or double line
+    # ------------------------------------------------------
+
+    if posto == 1:
+        autovalores, autovetores = np.linalg.eigh(Q)
+
+        indice = int(np.argmax(np.abs(autovalores)))
+        indice_nulo = 1 - indice
+
+        valor_proprio = float(autovalores[indice])
+
+        direcao_quadratica = autovetores[:, indice]
+        direcao_nula = autovetores[:, indice_nulo]
+
+        alpha = float(L @ direcao_quadratica)
+        beta = float(L @ direcao_nula)
+
+        u0 = -alpha / (2 * valor_proprio)
+
+        escala_linear = max(
+            float(np.linalg.norm(L)),
+            eps,
+        )
+
+        beta_zero = abs(beta) <= TOL * escala_linear
+
+        # Nondegenerate parabola
+        if not beta_zero:
+            constante = (
+                F - alpha**2 / (4 * valor_proprio)
+            )
+
+            v0 = -constante / beta
+
+            vertice = (
+                u0 * direcao_quadratica
+                + v0 * direcao_nula
+            )
+
+            curvatura = -valor_proprio / beta
+
+            return {
+                "tipo": "parábola",
+                "referencia": vertice,
+                "escala_sugerida": (
+                    2.5 / max(abs(curvatura), eps)
+                ),
+            }
+
+        constante = (
+            F - alpha**2 / (4 * valor_proprio)
+        )
+
+        escala_constante = max(
+            abs(F),
+            abs(alpha**2 / (4 * valor_proprio)),
+            eps,
+        )
+
+        ponto_central = u0 * direcao_quadratica
+
+        # Coincident lines: the same line appears twice
+        if abs(constante) <= TOL * escala_constante:
+            return {
+                "tipo": "reta dupla",
+                "referencia": ponto_central,
+                "retas": [
+                    (ponto_central, direcao_nula)
+                ],
+                "escala_sugerida": 10.0,
+            }
+
+        distancia_quadrada = (
+            -constante / valor_proprio
+        )
+
+        # Two distinct parallel lines
+        if distancia_quadrada > 0:
+            distancia = np.sqrt(distancia_quadrada)
+
+            ponto_1 = (
+                (u0 + distancia)
+                * direcao_quadratica
+            )
+
+            ponto_2 = (
+                (u0 - distancia)
+                * direcao_quadratica
+            )
+
+            return {
+                "tipo": "par de retas paralelas",
+                "referencia": ponto_central,
+                "retas": [
+                    (ponto_1, direcao_nula),
+                    (ponto_2, direcao_nula),
+                ],
+                "escala_sugerida": 1.5 * distancia,
+            }
+
+        return {
+            "tipo": "conjunto vazio",
+            "referencia": ponto_central,
+        }
+
+    # ------------------------------------------------------
+    # Rank 0: ordinary line, whole plane or empty set
+    # ------------------------------------------------------
+
+    if np.linalg.norm(L) > 0:
+        # Closest point on Dx + Ey + F = 0 to the origin
+        ponto_reta = -F * L / float(L @ L)
+
+        # Direction perpendicular to the normal vector (D,E)
+        direcao_reta = np.array(
+            [-E, D],
+            dtype=float,
+        )
+
+        return {
+            "tipo": "reta",
+            "referencia": ponto_reta,
+            "retas": [
+                (ponto_reta, direcao_reta)
+            ],
+            "escala_sugerida": 10.0,
+        }
+
+    if F == 0:
+        tipo = "plano inteiro"
+    else:
+        tipo = "conjunto vazio"
+
+    return {
+        "tipo": tipo,
+        "referencia": np.zeros(2),
+        "escala_sugerida": 10.0,
+    }
+
+
+# ==========================================================
+# Plotting
+# ==========================================================
+
+def plotar_conica(
+    coeficientes,
+    analise,
+    alcance=None,
+    pontos=601,
+):
+    A, B, C, D, E, F = coeficientes
+
+    tipo = analise["tipo"]
+    referencia = np.asarray(
+        analise["referencia"],
+        dtype=float,
+    )
+
+    if alcance is None:
+        alcance = analise.get(
+            "escala_sugerida",
+            10.0,
+        )
+
+    alcance = float(alcance)
+
+    if not np.isfinite(alcance) or alcance <= 0:
+        raise ValueError(
+            "O alcance do gráfico deve ser positivo."
+        )
+
+    x0, y0 = referencia
+
+    fig, ax = plt.subplots(figsize=(7, 7))
+
+    # Empty set
+    if tipo == "conjunto vazio":
+        ax.text(
+            x0,
+            y0,
+            "Conjunto vazio",
+            ha="center",
+            va="center",
+            fontsize=13,
+        )
+
+    # Every point is a solution
+    elif tipo == "plano inteiro":
+        ax.set_facecolor("#e8f1ff")
+
+        ax.text(
+            x0,
+            y0,
+            "Todos os pontos do plano",
+            ha="center",
+            va="center",
+            fontsize=13,
+        )
+
+    # Lines are drawn analytically
+    elif "retas" in analise:
+        parametro = np.array([
+            -2 * np.sqrt(2) * alcance,
+            2 * np.sqrt(2) * alcance,
+        ])
+
+        for ponto, direcao in analise["retas"]:
+            ponto = np.asarray(ponto, dtype=float)
+            direcao = np.asarray(direcao, dtype=float)
+
+            direcao = (
+                direcao / np.linalg.norm(direcao)
+            )
+
+            reta = (
+                ponto[:, None]
+                + direcao[:, None] * parametro
+            )
+
+            ax.plot(
+                reta[0],
+                reta[1],
+                color="blue",
+                linewidth=2,
+            )
+
+    # Isolated point
+    elif tipo == "ponto":
+        ax.scatter(
+            x0,
+            y0,
+            color="blue",
+            s=60,
+            zorder=3,
+        )
+
+    # Nondegenerate conics use an implicit contour
+    else:
+        valores_x = np.linspace(
+            x0 - alcance,
+            x0 + alcance,
+            pontos,
+        )
+
+        valores_y = np.linspace(
+            y0 - alcance,
+            y0 + alcance,
+            pontos,
+        )
+
+        X, Y = np.meshgrid(
+            valores_x,
+            valores_y,
+        )
+
+        Z = (
+            A * X**2
+            + B * Y**2
+            + C * X * Y
+            + D * X
+            + E * Y
+            + F
+        )
+
+        ax.contour(
+            X,
+            Y,
+            Z,
+            levels=[0],
+            colors="blue",
+            linewidths=2,
+        )
+
+    ax.set(
+        xlabel="x",
+        ylabel="y",
+        title=f"Conjunto solução: {tipo}",
+        xlim=(
+            x0 - alcance,
+            x0 + alcance,
+        ),
+        ylim=(
+            y0 - alcance,
+            y0 + alcance,
+        ),
+    )
+
+    ax.grid(True)
+    ax.set_aspect("equal", adjustable="box")
+
+    plt.show()
+
+    return fig, ax
+
+
+# ==========================================================
+# Main function
+# ==========================================================
+
+def conica(equacao, alcance=None):
+    coeficientes = extrair_coeficientes(equacao)
+    analise = classificar_conica(coeficientes)
+
+    print(
+        "Coeficientes [A, B, C, D, E, F]:",
+        coeficientes,
+    )
+
+    print("Classificação:", analise["tipo"])
+
+    plotar_conica(
+        coeficientes,
+        analise,
+        alcance=alcance,
+    )
+
+    return analise
+
+
+# ==========================================================
+# User input
+# ==========================================================
+
+if __name__ == "__main__":
+    print(
+        "Digite uma equação expandida, por exemplo:"
+        "\n  x² + y² - 4 = 0"
+        "\n  x² - y² = 0"
+        "\n  2x + 3y - 6 = 0"
+    )
+
+    equacao = input("\nDigite a equação: ")
+
+    try:
+        conica(equacao)
+
+    except ValueError as erro:
+        print(f"Erro: {erro}")
